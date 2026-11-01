@@ -3,14 +3,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import PageHead from './PageHead';
-import JuzReader from './JuzReader';
+import JuzReader, { bringAyahIntoView, holdAyahInView } from './JuzReader';
 import { BookIcon, ChevronIcon, CheckIcon, LayersIcon, ListIcon, PlayIcon, PauseIcon, SpinIcon } from './Icons';
 import { JUZ_NAMES, JUZ_RANGE, SURAHS, juzBreaksIn, juzParts, juzSpanOf } from '../lib/quranMeta';
 import { surahBn } from '../lib/content/surahNames';
-import { toBanglaUccharon } from '../lib/uccharon';
+import { uccharonParts } from '../lib/uccharon';
 import { QARIS, ayahAudioUrl, loadQari, saveQari } from '../lib/recite';
 import { bnNum } from '../lib/store';
 import { getQuran, getQuranJuz, markQuran } from '../lib/cloud';
+import { loadAutoplay, loadLastRead, saveLastRead } from '../lib/quranPrefs';
+import { TajweedLegend, UccharonLine, useTajweedColors } from './Uccharon';
 
 const EMPTY_SUMMARY = { ayahs: 0, juzDone: 0, juzTotal: 30, juz: [], bySurah: {} };
 
@@ -181,15 +183,43 @@ function JuzList({ onOpen, onRead, summary }) {
   );
 }
 
+/* ---------- যেখানে থেমেছিলেন ---------- */
+
+function ResumeCard({ last, onResume }) {
+  if (!last) return null;
+  const where =
+    last.mode === 'juz'
+      ? `পারা ${bnNum(last.juz)} · ${surahBn(last.surah)} · আয়াত ${bnNum(last.ayah)}`
+      : `${surahBn(last.surah)} · আয়াত ${bnNum(last.ayah)}`;
+  return (
+    <button type="button" className="resume-card" onClick={onResume}>
+      <span className="resume-icon" aria-hidden="true">
+        <BookIcon size={18} />
+      </span>
+      <span className="resume-mid">
+        <small>যেখানে থেমেছিলেন</small>
+        <b>{where}</b>
+      </span>
+      <span className="resume-go">
+        চালিয়ে যান
+        <ChevronIcon dir="right" size={14} />
+      </span>
+    </button>
+  );
+}
+
 /* ---------- এক সুরা পড়া ---------- */
 
-function SurahView({ id, qari, onBack, onGo, readAyahs, onToggle, onWholeSurah, busy }) {
+function SurahView({ id, qari, resumeAt, onBack, onGo, readAyahs, onToggle, onWholeSurah, busy }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [playing, setPlaying] = useState(null);   // কোন আয়াত বাজছে
   const [loading, setLoading] = useState(null);
   const [audioMsg, setAudioMsg] = useState('');
   const audioRef = useRef(null);
+  const preRef = useRef(null);
+  const listRef = useRef(null);
+  const colors = useTajweedColors();
   const meta = SURAHS[id - 1];
 
   // সুরা বা কারী বদলালে যা বাজছিল তা থামিয়ে দিই
@@ -209,14 +239,10 @@ function SurahView({ id, qari, onBack, onGo, readAyahs, onToggle, onWholeSurah, 
     };
   }, [id, qari]);
 
-  function playAyah(ayahId) {
+  // follow: একটানা তিলাওয়াতে পরের আয়াতে গেলে পাতাটাও সাথে সাথে নামে
+  function startAyah(ayahId, follow) {
     const a = audioRef.current;
     if (!a) return;
-    if (playing === ayahId) {
-      a.pause();
-      setPlaying(null);
-      return;
-    }
     setLoading(ayahId);
     setAudioMsg('');
     a.src = ayahAudioUrl(id, ayahId, qari);
@@ -224,6 +250,21 @@ function SurahView({ id, qari, onBack, onGo, readAyahs, onToggle, onWholeSurah, 
       .then(() => {
         setPlaying(ayahId);
         setLoading(null);
+        saveLastRead({ mode: 'surah', surah: id, ayah: ayahId });
+        if (follow) {
+          // পাতায় নতুন আয়াত বসতে এক ফ্রেম লাগতে পারে
+          window.setTimeout(() => {
+            const el = listRef.current && listRef.current.querySelector(`[data-ayah="${ayahId}"]`);
+            bringAyahIntoView(el, { smooth: true, center: true });
+          }, 60);
+        }
+        // একটানা চললে পরের আয়াতটা আগেভাগে নামিয়ে রাখি — মাঝের ফাঁকটা কমে
+        if (loadAutoplay() && meta && ayahId < meta.ayahs) {
+          const pre = new Audio();
+          pre.preload = 'auto';
+          pre.src = ayahAudioUrl(id, ayahId + 1, qari);
+          preRef.current = pre;
+        }
       })
       .catch(() => {
         setLoading(null);
@@ -232,8 +273,27 @@ function SurahView({ id, qari, onBack, onGo, readAyahs, onToggle, onWholeSurah, 
       });
   }
 
-  // আয়াত শেষ হলে ওখানেই থামে — নিজে থেকে পরেরটা বাজে না
+  function playAyah(ayahId) {
+    const a = audioRef.current;
+    if (!a) return;
+    if (playing === ayahId) {
+      a.pause();
+      setPlaying(null);
+      return;
+    }
+    startAyah(ayahId, false);
+  }
+
+  // আয়াত শেষ হলে: একটানা তিলাওয়াত চালু থাকলে (সেটিংস) পরেরটা, নইলে ওখানেই থামা।
+  // সুরার শেষে সবসময় থামে।
   function handleEnded() {
+    const cur = playing;
+    if (cur && loadAutoplay() && data && cur < data.verses.length) {
+      const nextId = cur + 1;
+      setShown((n) => (n < nextId ? Math.min(data.verses.length, nextId + CHUNK) : n));
+      startAyah(nextId, true);
+      return;
+    }
     setPlaying(null);
   }
 
@@ -273,7 +333,7 @@ function SurahView({ id, qari, onBack, onGo, readAyahs, onToggle, onWholeSurah, 
     const box = cacheRef.current.map;
     const hit = box.get(v.id);
     if (hit !== undefined) return hit;
-    const made = toBanglaUccharon(v.text, id, v.id);
+    const made = uccharonParts(v.text, id, v.id);
     box.set(v.id, made);
     return made;
   };
@@ -283,9 +343,20 @@ function SurahView({ id, qari, onBack, onGo, readAyahs, onToggle, onWholeSurah, 
   const [shown, setShown] = useState(CHUNK);
   const tailRef = useRef(null);
 
+  // আগের বার যেখানে থেমেছিলেন সেখানে নামা। যতক্ষণ না নামা হয়, ততক্ষণ
+  // "এখন কোথায়" লেখা হয় না — নইলে খোলার মুহূর্তে আয়াত ১ এসে আসল জায়গাটা মুছে দিত।
+  const restoreRef = useRef(null);
+  const holdRef = useRef(null);
+
   useEffect(() => {
+    if (holdRef.current) holdRef.current();
     setShown(CHUNK);
-  }, [id]);
+    restoreRef.current = resumeAt && resumeAt > 1 ? resumeAt : null;
+  }, [id, resumeAt]);
+
+  useEffect(() => () => {
+    if (holdRef.current) holdRef.current();
+  }, []);
 
   useEffect(() => {
     const node = tailRef.current;
@@ -301,6 +372,39 @@ function SurahView({ id, qari, onBack, onGo, readAyahs, onToggle, onWholeSurah, 
     io.observe(node);
     return () => io.disconnect();
   }, [data, shown]);
+
+  useEffect(() => {
+    const target = restoreRef.current;
+    if (!data || !target || holdRef.current) return;
+    const want = Math.min(target, data.verses.length);
+    if (shown < want) {
+      setShown(Math.min(data.verses.length, want + CHUNK));
+      return;
+    }
+    const el = listRef.current && listRef.current.querySelector(`[data-ayah="${want}"]`);
+    if (!el) return;
+    holdRef.current = holdAyahInView(el, listRef.current, 12, () => {
+      holdRef.current = null;
+      restoreRef.current = null;
+    });
+  }, [data, shown, resumeAt]);
+
+  // পাতার মাথার কাছে যে আয়াতটা, সেটাই "এখানে আছি" — পরের বার এখান থেকে শুরু
+  useEffect(() => {
+    const box = listRef.current;
+    if (!box || !data) return undefined;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (restoreRef.current) return;
+        const hit = entries.find((e) => e.isIntersecting);
+        if (!hit) return;
+        saveLastRead({ mode: 'surah', surah: id, ayah: Number(hit.target.dataset.ayah) });
+      },
+      { rootMargin: '-12px 0px -75% 0px' }
+    );
+    box.querySelectorAll('.ayah[data-ayah]').forEach((n) => io.observe(n));
+    return () => io.disconnect();
+  }, [data, shown, id]);
 
   const visible = data ? data.verses.slice(0, shown) : [];
 
@@ -369,6 +473,8 @@ function SurahView({ id, qari, onBack, onGo, readAyahs, onToggle, onWholeSurah, 
         {allRead ? 'পুরো সুরার টিক তুলে নিন' : 'পুরো সুরা পড়া হয়েছে'}
       </button>
 
+      <TajweedLegend colors={colors} />
+
       {error ? <div className="empty-note" style={{ marginTop: 14 }}>{error}</div> : null}
       {!data && !error ? <div className="empty-note" style={{ marginTop: 14 }}>খোলা হচ্ছে…</div> : null}
 
@@ -376,12 +482,13 @@ function SurahView({ id, qari, onBack, onGo, readAyahs, onToggle, onWholeSurah, 
       {audioMsg ? <div className="auth-error" style={{ marginTop: 12 }}>{audioMsg}</div> : null}
 
       {data ? (
-        <div className="ayah-list">
+        <div className="ayah-list" ref={listRef}>
           {visible.map((v) => {
             const on = readSet.has(v.id);
             const starts = breakAt.get(v.id);
             return (
-              <div key={v.id} className={'ayah' + (on ? ' read' : '')}>
+              <div key={v.id} className={'ayah' + (on ? ' read' : '') + (playing === v.id ? ' playing' : '')}
+                   data-ayah={v.id}>
                 {starts ? (
                   <div className="juz-mark">
                     <span>۞</span>
@@ -417,7 +524,7 @@ function SurahView({ id, qari, onBack, onGo, readAyahs, onToggle, onWholeSurah, 
                   </div>
                 </div>
                 <p className="ayah-ar">{v.text}</p>
-                <p className="ayah-tr">{uccharonOf(v)}</p>
+                <UccharonLine parts={uccharonOf(v)} colors={colors} />
                 <p className="ayah-bn">{v.translation}</p>
               </div>
             );
@@ -505,6 +612,9 @@ export default function QuranReader() {
   const [readBySurah, setReadBySurah] = useState({});
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  // শেষবার কোথায় ছিলেন, আর এই খোলাটা কি সেখান থেকে ফিরে আসা
+  const [last, setLast] = useState(null);
+  const [resume, setResume] = useState(null);
   const openRef = useRef(null);
 
   // সারাংশে সুরাভিত্তিক গোনাও থাকে, তাই তালিকায় সাথে সাথেই বোঝা যায়
@@ -523,9 +633,29 @@ export default function QuranReader() {
     }
   }, [take]);
 
+  // কুরআনের পাতা খুললে সোজা শেষবারের জায়গায় — সুরা ধরে পড়ছিলেন তো সেই সুরার
+  // সেই আয়াতে, পারা ধরে পড়ছিলেন তো সেই পারার সেই আয়াতে
+  function resumeFrom(pos) {
+    if (!pos) return;
+    setResume(pos);
+    if (pos.mode === 'juz') {
+      setView('juz');
+      setOpen(null);
+      setOpenJuz(pos.juz);
+    } else {
+      setView('surah');
+      setOpenJuz(null);
+      setOpen(pos.surah);
+    }
+  }
+
   useEffect(() => {
     loadTop();
     setQari(loadQari());
+    const pos = loadLastRead();
+    setLast(pos);
+    resumeFrom(pos);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadTop]);
 
   function changeQari(id) {
@@ -536,15 +666,25 @@ export default function QuranReader() {
   // পরের সুরায় গেলে পাতার শেষ থেকে যাচ্ছি — উপরে না ফিরলে নতুন সুরাটা
   // মাঝখান থেকে শুরু হয়েছে মনে হবে
   function goSurah(next) {
+    setResume(null);
     setOpenJuz(null);
     setOpen(next);
     if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'auto' });
   }
 
   function goJuz(next) {
+    setResume(null);
     setOpen(null);
     setOpenJuz(next);
     if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'auto' });
+  }
+
+  // তালিকায় ফিরলে "যেখানে থেমেছিলেন" কার্ডটা নতুন জায়গা দেখায়
+  function backToList() {
+    setResume(null);
+    setOpen(null);
+    setOpenJuz(null);
+    setLast(loadLastRead());
   }
 
   // সুরা খুললে ওই সুরার টিকগুলো আনি
@@ -694,6 +834,8 @@ export default function QuranReader() {
           <QariPicker qari={qari} onChange={changeQari} />
           {msg ? <div className="auth-error">{msg}</div> : null}
 
+          {!open && !openJuz ? <ResumeCard last={last} onResume={() => resumeFrom(last)} /> : null}
+
           {!open && !openJuz ? (
             <div className="pickbar" role="tablist" aria-label="কীভাবে দেখবেন">
               <button
@@ -727,7 +869,8 @@ export default function QuranReader() {
               qari={qari}
               marks={juzMarks}
               busy={busy}
-              onBack={() => setOpenJuz(null)}
+              resumeAt={resume && resume.mode === 'juz' && resume.juz === openJuz ? resume : null}
+              onBack={backToList}
               onGo={goJuz}
               onToggle={(surah, ayah, read) => applyJuz(surah, [ayah], read)}
               onWholeJuz={applyWholeJuz}
@@ -736,7 +879,8 @@ export default function QuranReader() {
             <SurahView
               id={open}
               qari={qari}
-              onBack={() => setOpen(null)}
+              resumeAt={resume && resume.mode === 'surah' && resume.surah === open ? resume.ayah : null}
+              onBack={backToList}
               onGo={goSurah}
               readAyahs={readAyahs}
               busy={busy}

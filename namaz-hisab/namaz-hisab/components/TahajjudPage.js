@@ -70,6 +70,7 @@ function DuaBlock({ item, title, when, playing, onPlay, startOpen = false }) {
           <p className="ayah-ar">{item.ar}</p>
           {item.tr ? <p className="ayah-tr">{item.tr}</p> : null}
           <p className="ayah-bn">{item.bn}</p>
+          {item.note ? <p className="dua-note">{item.note}</p> : null}
           {item.ref ? <div className="dua-ref">{item.ref}</div> : null}
         </div>
       ) : (

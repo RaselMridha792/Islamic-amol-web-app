@@ -13,6 +13,7 @@ import InstallButton from './InstallButton';
 import { currentSubscription, disablePush, enablePush, pushSupported, testPush } from '../lib/pushClient';
 import { CITIES, DEFAULT_PLACE, hhmm, timesFor } from '../lib/prayerTimes';
 import { guessLite, loadLiteChoice, saveLiteChoice } from '../lib/lite';
+import { loadAutoplay, loadTajweedColors, saveAutoplay, saveTajweedColors } from '../lib/quranPrefs';
 
 // ছবি ছোট করে নিই যাতে সহজে জমা থাকে
 function shrinkImage(file, max = 260) {
@@ -152,6 +153,8 @@ export default function SettingsSheet({ onClose }) {
   const [name, setName] = useState(user ? user.name || user.username : '');
   const [photo, setPhoto] = useState('');
   const [soundOn, setSoundOn] = useState(true);
+  const [autoplay, setAutoplay] = useState(false);
+  const [tajweed, setTajweed] = useState(true);
   const [lite, setLite] = useState('auto');
   const [hardQuiz, setHardQuiz] = useState(false);
   const [push, setPush] = useState({ can: false, on: false, busy: false });
@@ -168,6 +171,8 @@ export default function SettingsSheet({ onClose }) {
   useEffect(() => {
     setMounted(true);
     setSoundOn(loadSoundOn());
+    setAutoplay(loadAutoplay());
+    setTajweed(loadTajweedColors());
     setLite(loadLiteChoice());
     if (pushSupported()) {
       currentSubscription()
@@ -263,6 +268,19 @@ export default function SettingsSheet({ onClose }) {
     const next = !soundOn;
     setSoundOn(next);
     saveSoundOn(next);
+  }
+
+  // কুরআনের দুটো পছন্দ এই ফোনেই থাকে, আর সাথে সাথেই খাটে — সেভ চাপতে হয় না
+  function toggleAutoplay() {
+    const next = !autoplay;
+    setAutoplay(next);
+    saveAutoplay(next);
+  }
+
+  function toggleTajweed() {
+    const next = !tajweed;
+    setTajweed(next);
+    saveTajweedColors(next);
   }
 
   // auto → হাতে বদলালে তিনটে অবস্থার মধ্যে ঘোরে
@@ -438,6 +456,30 @@ export default function SettingsSheet({ onClose }) {
         <div style={{ marginTop: 10 }}>
           <InstallButton />
         </div>
+
+        <div className="section-title">কুরআন</div>
+        <button type="button" className="toggle-row" onClick={toggleAutoplay} aria-pressed={autoplay}>
+          <span>
+            একটানা তিলাওয়াত (অটোপ্লে)
+            <small>
+              {autoplay
+                ? 'চালু — প্লে চাপলে আয়াতের পর আয়াত বাজতে থাকবে, পাতাও সাথে নামবে'
+                : 'বন্ধ — প্লে চাপলে শুধু ওই আয়াতটা বাজে'}
+            </small>
+          </span>
+          <span className={'switch' + (autoplay ? ' on' : '')} aria-hidden="true">
+            <span />
+          </span>
+        </button>
+        <button type="button" className="toggle-row" onClick={toggleTajweed} aria-pressed={tajweed}>
+          <span>
+            উচ্চারণে তাজবীদের রং
+            <small>কোথায় কতটা টানবেন, গুন্নাহ আর কলকলা — রং দিয়ে দেখানো</small>
+          </span>
+          <span className={'switch' + (tajweed ? ' on' : '')} aria-hidden="true">
+            <span />
+          </span>
+        </button>
 
         <div className="section-title">কুইজ</div>
         <button

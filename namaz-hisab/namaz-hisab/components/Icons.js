@@ -263,6 +263,17 @@ export function VibrateIcon({ size = 18 }) {
 }
 
 // রাত — তাহাজ্জুদ
+// কম্পাস — কিবলার পাতা
+export function CompassIcon({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <path d="m15.6 8.4-2.2 5-5 2.2 2.2-5 5-2.2Z" />
+      <circle cx="12" cy="12" r="0.6" fill="currentColor" />
+    </svg>
+  );
+}
+
 export function MoonIcon({ size = 18 }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

@@ -82,6 +82,7 @@ function DuaCard({ dua, on, onToggle, busy, playing, onPlay }) {
           <p className="ayah-ar">{dua.ar}</p>
           <p className="ayah-tr">{dua.tr}</p>
           <p className="ayah-bn">{dua.bn}</p>
+          {dua.note ? <p className="dua-note">{dua.note}</p> : null}
           <div className="dua-ref">{dua.ref}</div>
         </div>
       ) : (

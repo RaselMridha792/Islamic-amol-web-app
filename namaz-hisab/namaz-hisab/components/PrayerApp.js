@@ -10,7 +10,7 @@ import Avatar from './Avatar';
 import { useAuth } from './AuthProvider';
 import InstallButton from './InstallButton';
 import Preloader from './Preloader';
-import { CheckIcon, ChevronIcon, CloudIcon, MoonIcon } from './Icons';
+import { CheckIcon, ChevronIcon, CloudIcon, CompassIcon, MoonIcon } from './Icons';
 import { PRAYERS, STATUS_MAP, dayTotal, dayFilled, isAutoMissed, withAutoMissed } from '../lib/prayers';
 import { playSound, warmUpAudio } from '../lib/sound';
 import { TAHAJJUD_KEY, prayedTahajjud } from '../lib/tahajjud';
@@ -340,15 +340,21 @@ export default function PrayerApp() {
           title="নামাজের খাতা"
           sub="পাঁচ ওয়াক্তের হিসাব"
           right={
-            <button
-              type="button"
-              className={'icon-btn sync-' + sync}
-              onClick={fullSync}
-              aria-label={syncLabel}
-              title={syncLabel}
-            >
-              <CloudIcon state={sync} />
-            </button>
+            <>
+              <Link href="/qibla" className="qibla-btn" aria-label="কিবলার দিক — কম্পাস">
+                <CompassIcon size={17} />
+                কিবলা
+              </Link>
+              <button
+                type="button"
+                className={'icon-btn sync-' + sync}
+                onClick={fullSync}
+                aria-label={syncLabel}
+                title={syncLabel}
+              >
+                <CloudIcon state={sync} />
+              </button>
+            </>
           }
         />
 

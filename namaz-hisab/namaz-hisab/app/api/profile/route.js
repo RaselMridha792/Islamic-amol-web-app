@@ -25,6 +25,9 @@ export async function GET(req) {
       photo: p.photo || '',
       hardQuiz: Boolean(gate.user.hardQuiz),
       city: u.city || DEFAULT_PLACE.city,
+      // কিবলার পাতা এখান থেকেই জায়গা নেয়
+      lat: u.lat == null ? DEFAULT_PLACE.lat : Number(u.lat),
+      lng: u.lng == null ? DEFAULT_PLACE.lng : Number(u.lng),
       notifyPrayer: Boolean(u.notify_prayer),
       notifyQuran: Boolean(u.notify_quran),
       touchDraw: u.touch_draw !== false,
